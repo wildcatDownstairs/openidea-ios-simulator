@@ -68,7 +68,7 @@ npm install -g serve-sim
 
 ```
 plugin.toml        清单
-icon.svg           插件图标
+icon.svg           插件图标（深色主题用 icon_dark.svg）
 icons/             工具窗口图标
 web/index.html     工具窗口页面（无需构建）
 docs/              README 截图（不进插件包）

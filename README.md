@@ -74,7 +74,7 @@ its `PATH`, e.g. with nvm). serve-sim takes the first free port from 3200; the p
 
 ```
 plugin.toml        manifest
-icon.svg           plugin icon
+icon.svg           plugin icon (icon_dark.svg for dark themes)
 icons/             tool window icon
 web/index.html     the tool window page (no build step)
 docs/              README screenshot (not in the package)
