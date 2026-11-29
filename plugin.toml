@@ -5,7 +5,7 @@ description = "A live, interactive iOS Simulator in a tool window, streamed by s
 authors = ["wildcatDownstairs"]
 homepage = "https://github.com/wildcatDownstairs/openidea-ios-simulator"
 license = "MIT"
-change-notes = "0.1.0 — First release: device list with boot / shutdown, the live screen from serve-sim, taps and swipes, Home, rotate and screenshot. / 首个版本：设备列表与启动/关闭，serve-sim 推流的实时画面，轻点与滑动，主屏幕、旋转和截图。"
+change-notes = "0.1.0 — First release: device list with boot / shutdown, the live screen from serve-sim, taps and swipes, Home, rotate, screenshot and recording, simulator actions (URL, push, location, appearance, status bar) and app data folders. / 首个版本：设备列表与启动/关闭，serve-sim 推流的实时画面，轻点与滑动，主屏幕、旋转、截图和录屏，模拟器操作（网址、推送、定位、外观、状态栏）和 App 数据目录。"
 categories = ["tools"]
 icon = "icon.svg"
 engines.openidea = "^1.16"
@@ -13,9 +13,10 @@ wasm = "dist/plugin.wasm"
 activation = ["on-view:simulator"]
 
 [capabilities]
-# xcrun: simctl list / boot / shutdown / screenshot. serve-sim: the streaming helper, started by the page.
+# xcrun: simctl (devices, screenshot, recording, URL, push, location, appearance, status bar, app data). serve-sim: the streaming helper, started by the page.
+# open: reveal saved files and app data folders in Finder (open -R).
 # net:127.0.0.1: the helper's stream (frame), screen size (fetch) and input socket, all on loopback.
-optional = ["process:xcrun", "process:serve-sim", "net:127.0.0.1"]
+optional = ["process:xcrun", "process:serve-sim", "process:open", "net:127.0.0.1"]
 
 [[contributes.views]]
 id = "simulator"

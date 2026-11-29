@@ -45,6 +45,7 @@
     background: var(--openidea-bg-elevated); border: 1px solid var(--openidea-border); border-radius: 12px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
   #dock button { width: 32px; height: 32px; border-radius: 8px; }
+  #dock button.recording { color: #fff; background: var(--openidea-danger); }
 
   /* 提示：浮在底部工具条上方，没有内容时隐藏 */
   #status { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 4px 10px;
@@ -68,6 +69,9 @@
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></symbol>
   <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+  <symbol id="i-record" viewBox="0 0 24 24"><rect x="3" y="6.5" width="12.5" height="11" rx="2"/><path d="M15.5 10.5l5-3v9l-5-3"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18" cy="12" r="1.2" fill="currentColor"/></symbol>
 </svg>
 <div class="top">
   <label class="picker" title="Simulator">
@@ -94,6 +98,9 @@
     <button id="home" disabled title="Home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
     <button id="rotate" disabled title="Rotate" aria-label="Rotate"><svg><use href="#i-rotate"/></svg></button>
     <button id="shot" disabled title="Save a screenshot" aria-label="Save a screenshot"><svg><use href="#i-camera"/></svg></button>
+    <button id="rec" disabled title="Record the screen" aria-label="Record the screen"><svg><use href="#i-record"/></svg></button>
+    <span class="sep" style="align-self:center"></span>
+    <button id="more" disabled title="More simulator actions" aria-label="More simulator actions"><svg><use href="#i-more"/></svg></button>
   </div>
   <div id="status" role="status"></div>
 </div>
@@ -107,13 +114,14 @@ const ROTATION = { portrait: 0, landscape_left: 90, portrait_upside_down: 180, l
 const $ = (id) => document.getElementById(id);
 const send = (msg) => openidea.postMessage(JSON.stringify(msg));
 
-let devices = [];
+let devices = null;      // null：还没拿到列表
 let selected = null;      // 当前选中的 udid
 let helper = null;        // { session, udid, output, base, hint }
 let size = null;          // 设备屏幕原始像素（竖屏）{ width, height }
 let orientation = 0;
 let zoom = null;          // null = 适应窗口；否则是 CSS 像素 / 设备像素
 let sessionSeq = 0;
+let recording = null;     // { session, path, stopping }
 
 let statusTimer = 0;
 // 提示几秒后消失；错误一直留着，直到下一条提示
@@ -123,7 +131,7 @@ function status(text, error = false) {
   if (!error && text) statusTimer = setTimeout(() => status(''), 4000);
 }
 function message(html) { $('message').innerHTML = html; $('message').style.display = html ? '' : 'none'; }
-const device = () => devices.find((d) => d.udid === selected);
+const device = () => devices?.find((d) => d.udid === selected);
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function render() {
@@ -134,10 +142,15 @@ function render() {
   $('power').disabled = !d || (d.state !== 'Booted' && d.state !== 'Shutdown');
   $('power').title = $('power').ariaLabel = booted ? 'Shut down' : 'Boot';
   const live = !!helper?.base && !!size;
-  for (const id of ['home', 'rotate', 'shot', 'zoomOut', 'zoomFit', 'zoomOne', 'zoomIn']) $(id).disabled = !live;
+  for (const id of ['home', 'rotate', 'shot', 'rec', 'more', 'zoomOut', 'zoomFit', 'zoomOne', 'zoomIn']) $(id).disabled = !live;
+  if (recording) $('rec').disabled = false;
+  $('rec').classList.toggle('recording', !!recording);
+  $('rec').querySelector('use').setAttribute('href', recording ? '#i-stop' : '#i-record');
+  $('rec').title = $('rec').ariaLabel = recording ? 'Stop recording' : 'Record the screen';
   $('dock').style.display = live ? '' : 'none';
   $('phone').style.display = live ? 'block' : 'none';
-  if (!d) message(devices.length ? '' : 'No iOS simulators. Add one in Xcode › Window › Devices and Simulators.');
+  if (!devices) message('Loading simulators…');
+  else if (!d) message(devices.length ? '' : 'No iOS simulators. Add one in Xcode › Window › Devices and Simulators.');
   else if (!booted) message(d.state === 'Shutdown' ? 'The simulator is shut down. Boot it with the power button above.' : `${d.state}…`);
   else if (!helper?.base) message(helper?.hint ?? 'Starting serve-sim…');
   else message(size ? '' : 'Waiting for the screen…');
@@ -240,6 +253,7 @@ openidea.onMessage((text) => {
   let m; try { m = JSON.parse(text); } catch { return; }
   if (m.op?.startsWith('pty-')) {
     if (m.op === 'pty-data') send({ op: 'pty-ack', sessionId: m.sessionId, sequence: m.sequence });
+    if (recording && m.sessionId === recording.session) { onRecording(m); return; }
     if (m.sessionId !== helper?.session) return;
     if (m.op === 'pty-data') onHelperOutput(m.data);
     else if (m.op === 'pty-error') onHelperFailed(m.error);
@@ -268,7 +282,8 @@ openidea.onMessage((text) => {
       render();
       break;
     }
-    case 'saved': status(`Screenshot saved: ${m.path}`); break;
+    case 'note': status(m.text); break;
+    case 'record': startRecording(m); break;
     case 'error':
       if (m.for === 'config') { retryConfig(); break; }
       if (m.for === 'list' && /process:xcrun|denied/i.test(m.message)) {
@@ -312,6 +327,33 @@ function animateRotation(from, to) {
   phone.style.transform = 'rotate(0deg)';
 }
 $('shot').onclick = () => send({ op: 'screenshot', udid: helper.udid });
+$('more').onclick = () => send({ op: 'actions', udid: helper.udid });
+
+// ---- 录屏：simctl recordVideo 跑在 PTY 里，Ctrl+C（SIGINT）结束并写完文件 ----
+$('rec').onclick = () => {
+  if (!recording) { send({ op: 'record', udid: helper.udid }); return; }
+  if (recording.stopping) return;
+  recording.stopping = true;
+  send({ op: 'pty-input', sessionId: recording.session, data: '\x03' });
+  status('Finishing the recording…');
+};
+function startRecording(m) {
+  recording = { session: `record-${++sessionSeq}`, path: m.path, output: '' };
+  send({ op: 'pty-spawn', sessionId: recording.session, program: m.program, args: m.args, cols: 200, rows: 10 });
+  status('Recording… click ■ to stop');
+  render();
+}
+function onRecording(m) {
+  if (m.op === 'pty-data') recording.output = (recording.output + m.data).slice(-4096);
+  else if (m.op === 'pty-error') { status(`Recording failed: ${m.error}`, true); recording = null; render(); }
+  else if (m.op === 'pty-exit') {
+    const { path, output, stopping } = recording;
+    recording = null;
+    if (m.exitCode === 0 || stopping) { status(''); send({ op: 'saved', path }); }
+    else status(`Recording failed: ${output.trim().split('\n').pop()}`, true);
+    render();
+  }
+}
 
 // ---- 点击 → 轻点，拖动 → 滑动 ----
 // 坐标先在显示的（可能旋转过的）画面里归一化到 0..1，再换回设备的竖屏坐标

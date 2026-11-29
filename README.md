@@ -9,7 +9,12 @@ streamed by [serve-sim](https://github.com/EvanBacon/serve-sim). Community plugi
 - Pick a simulator (iOS runtimes from `xcrun simctl list devices available`), boot it or shut it down
 - The live screen of the booted simulator, scaled to the window
 - Click to tap, drag to swipe
-- Home, Rotate (portrait → landscape left → upside down → landscape right) and Screenshot (saved where you choose)
+- Home, Rotate (portrait → landscape left → upside down → landscape right), Screenshot and screen recording
+  (saved where you choose, then shown in Finder)
+- ⋯ menu with simulator actions (F2): open a URL or deep link, send a push payload (JSON file) to an installed app,
+  set the location, light / dark appearance, a clean 9:41 status bar and back
+- Open an app's data folder (F5): pick one of the simulator's installed apps, then reveal its sandbox in Finder or
+  open it as a project in a new window
 - macOS only: on other systems the window just says so
 - An iPhone frame around the screen, fit / actual size / zoom, a rotation animation, the window's own top bar
   (`header = "none"`)
@@ -27,7 +32,8 @@ as an approved program and talks to it on `127.0.0.1`:
 | Start / stop helper | The page starts `serve-sim <udid>` in a PTY (web frame PTYs, API 1.3). OpenIDEA kills it when the tool window is unmounted, the project is switched or the window closes |
 | Screen              | The page frames `http://127.0.0.1:<port>/helper/<udid>/stream.mjpeg` (`frames`, API 1.16)                  |
 | Input               | A transparent layer over the frame turns pointer events into `begin` / `move` / `end` (coordinates 0..1); the plugin's code sends them to the helper's `/ws` as `0x03` frames, Home as `0x04`, rotate as `0x07` |
-| Devices, screenshot | The plugin's code runs `xcrun simctl list / boot / shutdown / io screenshot`                               |
+| Devices, actions    | The plugin's code runs `xcrun simctl` (command lines in [`src/simctl.rs`](src/simctl.rs), with tests) inside a task, so a call may take up to 60 s instead of 5 s |
+| Recording           | `simctl io <udid> recordVideo` runs in the page's PTY; the stop button sends Ctrl+C (SIGINT), which writes the file |
 
 Why the input goes through the plugin's code: a framed page has an opaque origin (`Origin: null`), and serve-sim
 accepts WebSockets only from its own origin. Its own preview page can therefore be framed and shows the screen, but
@@ -50,7 +56,8 @@ Capabilities, all optional and asked for at install:
 
 | Capability          | Used for                                                 |
 | ------------------- | -------------------------------------------------------- |
-| `process:xcrun`     | `simctl list / boot / shutdown / io screenshot`          |
+| `process:xcrun`     | `simctl`: devices, screenshot, recording, URL, push, location, appearance, status bar, apps and their data folders; `plutil` to read `listapps` |
+| `process:open`      | `open -R`: show saved files and data folders in Finder   |
 | `process:serve-sim` | the streaming helper                                     |
 | `net:127.0.0.1`     | the framed stream, the screen size and the input socket |
 
@@ -70,7 +77,8 @@ plugin.toml        manifest
 icon.svg           plugin and tool window icon
 web/index.html     the tool window page (no build step)
 docs/              README screenshot (not in the package)
-src/lib.rs         plugin code: simctl, screen size, input socket
+src/lib.rs         plugin code: messages from the page, dialogs, screen size, input socket
+src/simctl.rs      simctl command lines and output parsing (unit tests)
 Cargo.toml
 ```
 
@@ -123,10 +131,13 @@ Attach the resulting `wildcatdownstairs.ios-simulator-<version>.oiplugin` to a G
   restarts SpringBoard and closes running apps), then refresh the tool window. Keyboard input is not forwarded.
 - MJPEG of the full framebuffer: a few hundred KB per frame, fine on loopback, not meant for remote projects
   (the helper and the simulator must be on the machine that runs OpenIDEA).
-- One simulator at a time; one finger (no pinch). No recording or keyboard input yet.
+- One simulator at a time; one finger (no pinch). No keyboard input yet.
 - serve-sim only knows the orientation it set itself: when the helper starts, the plugin turns the device to the
   orientation serve-sim reports (portrait), so the frame and the device agree.
 - Ports 3200–3203 only (the frame origins are declared in the manifest).
+- simctl can be slow while the Mac is under heavy load (seconds to minutes). An action that takes longer than 60 s is
+  reported as timed out, although simctl may still apply it afterwards.
+- Push needs a payload file; a payload with a `"Simulator Target Bundle"` key is sent to the app you pick anyway.
 
 ## Contact
 
