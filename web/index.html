@@ -1,0 +1,352 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>iOS Simulator</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--openidea-bg); color: var(--openidea-fg);
+    font: var(--openidea-font-size, 13px) var(--openidea-font-ui, system-ui); user-select: none; }
+  button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 0;
+    width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--openidea-bg-hover); }
+  button.on { background: var(--openidea-bg-selected); }
+  button:disabled { opacity: .35; cursor: default; }
+  button:focus-visible, .picker:focus-within { outline: 2px solid var(--openidea-focus-ring); outline-offset: -2px; }
+  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* 顶栏：设备选择 + 缩放 */
+  .top { display: flex; align-items: center; gap: 2px; padding: 3px 6px 3px 8px; border-bottom: 1px solid var(--openidea-border);
+    min-height: var(--openidea-corner-inset-height, 34px); box-sizing: border-box; padding-right: calc(6px + var(--openidea-corner-inset-width, 0px)); }
+  .picker { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 6px; }
+  .picker:hover { background: var(--openidea-bg-hover); }
+  .picker select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font: inherit; }
+  #name { font-weight: 600; color: var(--openidea-fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #runtime { flex: none; color: var(--openidea-fg-muted); white-space: nowrap; }
+  .picker svg { width: 14px; height: 14px; flex: none; color: var(--openidea-fg-muted); }
+  .spacer { flex: 1; }
+  .sep { width: 1px; height: 16px; background: var(--openidea-border); margin: 0 4px; }
+
+  /* 画面区域 */
+  #stage { flex: 1; position: relative; overflow: auto; min-height: 0; display: grid; place-items: center; padding: 24px 20px 76px; }
+  #phone { position: relative; display: none; background: #000; flex: none;
+    box-shadow: 0 0 0 1px #2c2c2e, 0 0 0 2.5px #a1a1a6, 0 0 0 3px #48484a, 0 16px 36px rgba(0, 0, 0, .22); }
+  #phone .key { position: absolute; width: 3px; background: #8e8e93; border-radius: 2px; }
+  #screen { position: absolute; overflow: hidden; background: #000; }
+  /* iframe 里的 MJPEG 按原始像素显示、不会缩放：iframe 设成原始尺寸，再整体变换 */
+  #stream { position: absolute; left: 0; top: 0; border: 0; transform-origin: 0 0; pointer-events: none; }
+  #touch { position: absolute; inset: 0; touch-action: none; cursor: default; }
+  #message { max-width: 300px; text-align: center; color: var(--openidea-fg-muted); line-height: 1.6; user-select: text; }
+  #message code { font-family: var(--openidea-font-mono, monospace); color: var(--openidea-fg); background: var(--openidea-bg-elevated);
+    padding: 1px 4px; border-radius: 4px; user-select: all; }
+
+  /* 底部浮动工具条 */
+  #dock { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px;
+    background: var(--openidea-bg-elevated); border: 1px solid var(--openidea-border); border-radius: 12px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .12); }
+  #dock button { width: 32px; height: 32px; border-radius: 8px; }
+
+  /* 提示：浮在底部工具条上方，没有内容时隐藏 */
+  #status { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 4px 10px;
+    font-size: 12px; color: var(--openidea-fg); background: var(--openidea-bg-elevated); border: 1px solid var(--openidea-border);
+    border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .12); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none; }
+  #status:empty { display: none; }
+  #status.error { color: var(--openidea-danger); }
+  .main { flex: 1; position: relative; display: flex; flex-direction: column; min-height: 0; }
+</style>
+</head>
+<body>
+<svg style="display:none">
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8.5 9.5v-1h1M13.5 8.5h1v1M14.5 12.5v1h-1M9.5 13.5h-1v-1M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-one" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M10 9.5l1.5-1.2V14M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7"/><path d="M6 9.5V20h12V9.5"/><path d="M10 20v-5h4v5"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+</svg>
+<div class="top">
+  <label class="picker" title="Simulator">
+    <span id="name">Simulators</span><span id="runtime"></span><svg><use href="#i-chevron"/></svg>
+    <select id="picker" aria-label="Simulator"></select>
+  </label>
+  <button id="power" disabled title="Boot" aria-label="Boot"><svg><use href="#i-power"/></svg></button>
+  <button id="refresh" title="Refresh the device list" aria-label="Refresh the device list"><svg><use href="#i-refresh"/></svg></button>
+  <span class="spacer"></span>
+  <button id="zoomOut" title="Zoom out" aria-label="Zoom out"><svg><use href="#i-minus"/></svg></button>
+  <button id="zoomFit" class="on" title="Fit to window" aria-label="Fit to window"><svg><use href="#i-fit"/></svg></button>
+  <button id="zoomOne" title="Actual size (points)" aria-label="Actual size"><svg><use href="#i-one"/></svg></button>
+  <button id="zoomIn" title="Zoom in" aria-label="Zoom in"><svg><use href="#i-plus"/></svg></button>
+</div>
+<div class="main">
+  <div id="stage">
+    <div id="phone">
+      <div class="key"></div><div class="key"></div><div class="key"></div><div class="key"></div>
+      <div id="screen"><iframe id="stream" title="Simulator screen"></iframe><div id="touch"></div></div>
+    </div>
+    <div id="message">Loading simulators…</div>
+  </div>
+  <div id="dock">
+    <button id="home" disabled title="Home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
+    <button id="rotate" disabled title="Rotate" aria-label="Rotate"><svg><use href="#i-rotate"/></svg></button>
+    <button id="shot" disabled title="Save a screenshot" aria-label="Save a screenshot"><svg><use href="#i-camera"/></svg></button>
+  </div>
+  <div id="status" role="status"></div>
+</div>
+<script>
+'use strict';
+// 已在 plugin.toml 的 frames 里声明的端口；serve-sim 从 3200 起找空闲端口
+const PORTS = [3200, 3201, 3202, 3203];
+const ORIENTATIONS = ['portrait', 'landscape_left', 'portrait_upside_down', 'landscape_right'];
+// 画面要转的角度（MJPEG 始终是竖屏原始帧，和 serve-sim 自带预览页一致）
+const ROTATION = { portrait: 0, landscape_left: 90, portrait_upside_down: 180, landscape_right: -90 };
+const $ = (id) => document.getElementById(id);
+const send = (msg) => openidea.postMessage(JSON.stringify(msg));
+
+let devices = [];
+let selected = null;      // 当前选中的 udid
+let helper = null;        // { session, udid, output, base, hint }
+let size = null;          // 设备屏幕原始像素（竖屏）{ width, height }
+let orientation = 0;
+let zoom = null;          // null = 适应窗口；否则是 CSS 像素 / 设备像素
+let sessionSeq = 0;
+
+let statusTimer = 0;
+// 提示几秒后消失；错误一直留着，直到下一条提示
+function status(text, error = false) {
+  $('status').textContent = text; $('status').classList.toggle('error', error);
+  clearTimeout(statusTimer);
+  if (!error && text) statusTimer = setTimeout(() => status(''), 4000);
+}
+function message(html) { $('message').innerHTML = html; $('message').style.display = html ? '' : 'none'; }
+const device = () => devices.find((d) => d.udid === selected);
+const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+function render() {
+  const d = device();
+  const booted = d?.state === 'Booted';
+  $('name').textContent = d?.name ?? 'No simulator';
+  $('runtime').textContent = d ? d.runtime + (booted ? '' : ` · ${d.state}`) : '';
+  $('power').disabled = !d || (d.state !== 'Booted' && d.state !== 'Shutdown');
+  $('power').title = $('power').ariaLabel = booted ? 'Shut down' : 'Boot';
+  const live = !!helper?.base && !!size;
+  for (const id of ['home', 'rotate', 'shot', 'zoomOut', 'zoomFit', 'zoomOne', 'zoomIn']) $(id).disabled = !live;
+  $('dock').style.display = live ? '' : 'none';
+  $('phone').style.display = live ? 'block' : 'none';
+  if (!d) message(devices.length ? '' : 'No iOS simulators. Add one in Xcode › Window › Devices and Simulators.');
+  else if (!booted) message(d.state === 'Shutdown' ? 'The simulator is shut down. Boot it with the power button above.' : `${d.state}…`);
+  else if (!helper?.base) message(helper?.hint ?? 'Starting serve-sim…');
+  else message(size ? '' : 'Waiting for the screen…');
+  layout();
+}
+
+// 按缩放、方向摆放边框、屏幕和 iframe
+function layout() {
+  if (!size) return;
+  const name = ORIENTATIONS[orientation];
+  const deg = ROTATION[name];
+  const [w0, h0] = [Math.min(size.width, size.height), Math.max(size.width, size.height)];
+  const turned = Math.abs(deg) === 90;
+  const [w, h] = turned ? [h0, w0] : [w0, h0];
+  const stage = $('stage');
+  const bezelRatio = 0.028; // 边框厚度 / 屏幕短边（接近真机比例）
+  const fit = Math.min((stage.clientWidth - 40) / (w + 2 * bezelRatio * w0), (stage.clientHeight - 100) / (h + 2 * bezelRatio * w0));
+  // 1:1 按点（@3x）显示
+  const s = Math.max(0.05, zoom ?? fit);
+  const [sw, sh, b] = [w * s, h * s, bezelRatio * w0 * s];
+  const radius = 0.13 * w0 * s;
+  Object.assign($('phone').style, { width: `${sw + 2 * b}px`, height: `${sh + 2 * b}px`, borderRadius: `${radius + b}px` });
+  Object.assign($('screen').style, { left: `${b}px`, top: `${b}px`, width: `${sw}px`, height: `${sh}px`, borderRadius: `${radius}px` });
+  // 先缩放，再绕左上角旋转，最后平移回可见区域
+  const shift = { 0: [0, 0], 90: [h0 * s, 0], 180: [w0 * s, h0 * s], '-90': [0, w0 * s] }[deg];
+  Object.assign($('stream').style, { width: `${w0}px`, height: `${h0}px`,
+    transform: `translate(${shift[0]}px, ${shift[1]}px) rotate(${deg}deg) scale(${s})` });
+  // 侧键：竖屏时左边音量键、右边电源键，横屏时不画
+  const keys = $('phone').querySelectorAll('.key');
+  const k = (el, side, top, len) => Object.assign(el.style, { display: turned ? 'none' : '', [side]: '-5px',
+    [side === 'left' ? 'right' : 'left']: 'auto', top: `${b + top * sh}px`, height: `${len * sh}px` });
+  const up = deg === 180; // 倒置时侧键上下颠倒
+  k(keys[0], up ? 'right' : 'left', up ? 0.76 : 0.16, 0.05);
+  k(keys[1], up ? 'right' : 'left', up ? 0.6 : 0.25, 0.08);
+  k(keys[2], up ? 'right' : 'left', up ? 0.48 : 0.36, 0.08);
+  k(keys[3], up ? 'left' : 'right', up ? 0.62 : 0.26, 0.12);
+  $('zoomFit').classList.toggle('on', zoom == null);
+}
+new ResizeObserver(layout).observe($('stage'));
+function setZoom(z) { zoom = z; layout(); }
+const currentScale = () => parseFloat($('screen').style.width) / (Math.abs(ROTATION[ORIENTATIONS[orientation]]) === 90 ? Math.max(size.width, size.height) : Math.min(size.width, size.height));
+$('zoomFit').onclick = () => setZoom(null);
+$('zoomOne').onclick = () => setZoom(1 / 3);
+$('zoomIn').onclick = () => setZoom(Math.min(1, currentScale() * 1.25));
+$('zoomOut').onclick = () => setZoom(currentScale() / 1.25);
+
+// ---- serve-sim 进程（PTY：视图卸载、项目切换或窗口关闭时宿主会结束它）----
+function startHelper(udid) {
+  stopHelper();
+  helper = { session: `helper-${++sessionSeq}`, udid, output: '', base: null };
+  send({ op: 'pty-spawn', sessionId: helper.session, program: 'serve-sim', args: [udid], cols: 200, rows: 40 });
+}
+function stopHelper() {
+  if (helper) send({ op: 'pty-kill', sessionId: helper.session });
+  helper = null; size = null;
+  $('stream').removeAttribute('src');
+}
+function onHelperOutput(text) {
+  // 去掉 ANSI 颜色后找 "Local: http://localhost:3200"
+  helper.output = (helper.output + text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')).slice(-8192);
+  if (helper.base) return;
+  const m = /http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/.exec(helper.output);
+  if (!m) return;
+  const port = Number(m[1]);
+  if (!PORTS.includes(port)) {
+    helper.hint = `serve-sim is on port ${port}, but only ${PORTS.join(', ')} can be shown. Stop other serve-sim previews (<code>serve-sim --kill</code>) and refresh.`;
+    render();
+    return;
+  }
+  helper.base = `http://127.0.0.1:${port}/helper/${helper.udid}`;
+  $('stream').src = `${helper.base}/stream.mjpeg`;
+  send({ op: 'config', base: helper.base });
+  status('');
+  render();
+}
+function onHelperFailed(error) {
+  const missing = /denied|not granted|not found|no such file|ENOENT|not approved/i.test(error);
+  helper.hint = missing
+    ? 'serve-sim is not available. Install it (needs Node 20+ and Apple silicon):<br><code>npm install -g serve-sim</code><br>then allow <code>process:serve-sim</code> in Settings › Plugins and refresh.'
+    : `serve-sim stopped: ${escapeHtml(error)}<br>Refresh to start it again.`;
+  helper.base = null;
+  render();
+}
+
+// helper 刚启动时 /config 还没准备好，隔一秒再问
+function retryConfig() {
+  const h = helper;
+  if (h?.base && !size) setTimeout(() => { if (helper === h && !size) send({ op: 'config', base: h.base }); }, 1000);
+}
+
+// 选中的设备已启动就开推流，否则停掉
+function syncHelper() {
+  const d = device();
+  if (d?.state === 'Booted') { if (helper?.udid !== d.udid) startHelper(d.udid); }
+  else if (helper) stopHelper();
+  render();
+}
+
+openidea.onMessage((text) => {
+  let m; try { m = JSON.parse(text); } catch { return; }
+  if (m.op?.startsWith('pty-')) {
+    if (m.op === 'pty-data') send({ op: 'pty-ack', sessionId: m.sessionId, sequence: m.sequence });
+    if (m.sessionId !== helper?.session) return;
+    if (m.op === 'pty-data') onHelperOutput(m.data);
+    else if (m.op === 'pty-error') onHelperFailed(m.error);
+    else if (m.op === 'pty-exit') {
+      const tail = helper.output.trim().split('\n').slice(-2).join(' ');
+      onHelperFailed(/command not found|No such file/i.test(tail) ? 'not found' : `exit ${m.exitCode ?? '(signal)'} ${tail}`);
+    }
+    return;
+  }
+  switch (m.op) {
+    case 'devices':
+      devices = m.devices;
+      if (!device()) selected = devices[0]?.udid ?? null;
+      $('picker').replaceChildren(...devices.map((d) => new Option(`${d.name} — ${d.runtime}${d.state === 'Booted' ? ' (Booted)' : ''}`, d.udid)));
+      if (selected) $('picker').value = selected;
+      syncHelper();
+      break;
+    case 'config': {
+      const c = m.config;
+      if (c?.width && c?.height) {
+        size = { width: c.width, height: c.height };
+        orientation = Math.max(0, ORIENTATIONS.indexOf(c.orientation));
+        // 新启动的 serve-sim 不知道设备实际朝向（只记得自己设过的），先把设备转到它报告的朝向
+        send({ op: 'rotate', base: helper.base, orientation: ORIENTATIONS[orientation] });
+      } else retryConfig();
+      render();
+      break;
+    }
+    case 'saved': status(`Screenshot saved: ${m.path}`); break;
+    case 'error':
+      if (m.for === 'config') { retryConfig(); break; }
+      if (m.for === 'list' && /process:xcrun|denied/i.test(m.message)) {
+        message('Allow <code>process:xcrun</code> for this plugin in Settings › Plugins, then refresh. A trusted project must be open.');
+      }
+      status(m.message, true);
+      break;
+  }
+});
+
+// ---- 工具栏 ----
+$('picker').onchange = () => { selected = $('picker').value; syncHelper(); };
+$('refresh').onclick = () => { if (helper && !helper.base) stopHelper(); send({ op: 'list' }); };
+$('power').onclick = () => {
+  const d = device(); if (!d) return;
+  const op = d.state === 'Booted' ? 'shutdown' : 'boot';
+  if (op === 'shutdown') stopHelper();
+  status(op === 'boot' ? `Booting ${d.name}…` : `Shutting down ${d.name}…`);
+  $('power').disabled = true;
+  send({ op, udid: d.udid });
+};
+$('home').onclick = () => send({ op: 'button', base: helper.base, button: 'home' });
+$('rotate').onclick = () => {
+  const from = orientation;
+  orientation = (orientation + 1) % ORIENTATIONS.length;
+  send({ op: 'rotate', base: helper.base, orientation: ORIENTATIONS[orientation] });
+  layout();
+  animateRotation(from, orientation);
+};
+
+// 旋转动画：新布局已经摆好，先把整台手机反向转回旧角度，再过渡到 0
+function animateRotation(from, to) {
+  let d = ROTATION[ORIENTATIONS[to]] - ROTATION[ORIENTATIONS[from]];
+  d = ((d + 540) % 360) - 180;
+  if (!d || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const phone = $('phone');
+  phone.style.transition = 'none';
+  phone.style.transform = `rotate(${-d}deg)`;
+  phone.getBoundingClientRect();
+  phone.style.transition = 'transform 360ms cubic-bezier(.2, .8, .2, 1)';
+  phone.style.transform = 'rotate(0deg)';
+}
+$('shot').onclick = () => send({ op: 'screenshot', udid: helper.udid });
+
+// ---- 点击 → 轻点，拖动 → 滑动 ----
+// 坐标先在显示的（可能旋转过的）画面里归一化到 0..1，再换回设备的竖屏坐标
+const touch = $('touch');
+let down = false, lastMove = 0;
+function point(e) {
+  const r = touch.getBoundingClientRect();
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const x = clamp((e.clientX - r.left) / r.width), y = clamp((e.clientY - r.top) / r.height);
+  switch (ORIENTATIONS[orientation]) {
+    case 'landscape_left': return { x: y, y: 1 - x };
+    case 'landscape_right': return { x: 1 - y, y: x };
+    case 'portrait_upside_down': return { x: 1 - x, y: 1 - y };
+    default: return { x, y };
+  }
+}
+function sendTouch(type, e) { if (helper?.base) send({ op: 'touch', base: helper.base, type, ...point(e) }); }
+touch.onpointerdown = (e) => { if (e.button !== 0) return; down = true; touch.setPointerCapture(e.pointerId); sendTouch('begin', e); };
+touch.onpointermove = (e) => {
+  if (!down) return;
+  // 沙箱 iframe 里 WebKit 会限制 rAF，这里按时间节流到约 60 次/秒
+  const now = performance.now();
+  if (now - lastMove < 16) return;
+  lastMove = now; sendTouch('move', e);
+};
+touch.onpointerup = touch.onpointercancel = (e) => { if (!down) return; down = false; sendTouch('end', e); };
+
+if (!/Macintosh|Mac OS X/.test(navigator.userAgent)) {
+  message('The iOS Simulator needs macOS with Xcode.');
+  for (const el of document.querySelectorAll('button, select')) el.disabled = true;
+  $('dock').style.display = 'none';
+} else {
+  render();
+  send({ op: 'list' });
+}
+</script>
+</body>
+</html>

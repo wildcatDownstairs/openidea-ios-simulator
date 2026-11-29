@@ -1,0 +1,34 @@
+id = "wildcatdownstairs.ios-simulator"
+name = "iOS Simulator"
+version = "0.1.0"
+description = "A live, interactive iOS Simulator in a tool window, streamed by serve-sim: pick and boot a device, click to tap, drag to swipe, Home, rotate, screenshot. macOS only. / 在工具窗口里显示可交互的 iOS 模拟器（由 serve-sim 推流）：选择并启动设备，点击即轻点，拖动即滑动，主屏幕、旋转、截图。仅 macOS。"
+authors = ["wildcatDownstairs"]
+homepage = "https://github.com/wildcatDownstairs/openidea-ios-simulator"
+license = "MIT"
+change-notes = "0.1.0 — First release: device list with boot / shutdown, the live screen from serve-sim, taps and swipes, Home, rotate and screenshot. / 首个版本：设备列表与启动/关闭，serve-sim 推流的实时画面，轻点与滑动，主屏幕、旋转和截图。"
+categories = ["tools"]
+icon = "icon.svg"
+engines.openidea = "^1.16"
+wasm = "dist/plugin.wasm"
+activation = ["on-view:simulator"]
+
+[capabilities]
+# xcrun: simctl list / boot / shutdown / screenshot. serve-sim: the streaming helper, started by the page.
+# net:127.0.0.1: the helper's stream (frame), screen size (fetch) and input socket, all on loopback.
+optional = ["process:xcrun", "process:serve-sim", "net:127.0.0.1"]
+
+[[contributes.views]]
+id = "simulator"
+title = "iOS Simulator"
+icon = "icon.svg"
+location = "right"
+web = "web/index.html"
+# The page draws its own top bar; the IDE keeps Options / Hide in the corner.
+header = "none"
+# serve-sim takes the first free port from 3200.
+frames = [
+  "http://127.0.0.1:3200",
+  "http://127.0.0.1:3201",
+  "http://127.0.0.1:3202",
+  "http://127.0.0.1:3203",
+]
