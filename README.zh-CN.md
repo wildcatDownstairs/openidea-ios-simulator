@@ -68,7 +68,8 @@ npm install -g serve-sim
 
 ```
 plugin.toml        清单
-icon.svg           插件和工具窗口图标
+icon.svg           插件图标
+icons/             工具窗口图标
 web/index.html     工具窗口页面（无需构建）
 docs/              README 截图（不进插件包）
 src/lib.rs         插件代码：页面消息、对话框、屏幕尺寸、输入 socket

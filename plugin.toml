@@ -21,7 +21,7 @@ optional = ["process:xcrun", "process:serve-sim", "process:open", "net:127.0.0.1
 [[contributes.views]]
 id = "simulator"
 title = "iOS Simulator"
-icon = "icon.svg"
+icon = "icons/toolwindow.svg"
 location = "right"
 web = "web/index.html"
 # The page draws its own top bar; the IDE keeps Options / Hide in the corner.
