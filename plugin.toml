@@ -1,11 +1,11 @@
 id = "wildcatdownstairs.ios-simulator"
 name = "iOS Simulator"
-version = "0.1.1"
+version = "0.1.2"
 description = "A live, interactive iOS Simulator in a tool window, streamed by serve-sim: pick and boot a device, click to tap, drag to swipe, Home, rotate, screenshot. macOS only. / 在工具窗口里显示可交互的 iOS 模拟器（由 serve-sim 推流）：选择并启动设备，点击即轻点，拖动即滑动，主屏幕、旋转、截图。仅 macOS。"
 authors = ["wildcatDownstairs"]
 homepage = "https://github.com/wildcatDownstairs/openidea-ios-simulator"
 license = "MIT"
-change-notes = "0.1.1 — New plugin icon with a dark-theme variant. / 新的插件图标，并提供深色主题版本。"
+change-notes = "0.1.2 — When serve-sim is missing or not allowed, the panel says which and how to fix it (install command, where to allow it, Retry). The tool window icon draws in full instead of as a dot. / serve-sim 未安装或未允许时，面板说明是哪种情况、怎么解决（安装命令、去哪里允许、重试按钮）；工具窗口图标完整显示，不再是一个点。"
 categories = ["tools"]
 icon = "icon.svg"
 icon-dark = "icon_dark.svg"
