@@ -18,13 +18,15 @@
   /* 顶栏：设备选择 + 缩放 */
   .top { display: flex; align-items: center; gap: 2px; padding: 3px 6px 3px 8px; border-bottom: 1px solid var(--openidea-border);
     min-height: var(--openidea-corner-inset-height, 34px); box-sizing: border-box; padding-right: calc(6px + var(--openidea-corner-inset-width, 0px)); }
-  .picker { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 6px; border-radius: 6px; }
+  .picker { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 28px; padding: 1px 6px; border-radius: 6px; }
   .picker:hover { background: var(--openidea-bg-hover); }
   .picker select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font: inherit; }
   #name { font-weight: 600; color: var(--openidea-fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  /* 空间不够时先缩系统版本，名字至少留 7em */
-  #name { flex: 0 1 auto; min-width: min(7em, 100%); }
-  #runtime { flex: 0 100 auto; min-width: 0; color: var(--openidea-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 名字和系统版本上下两行，窄面板里名字也能整行显示；面板很窄时收起三个缩放按钮（「适应窗口」保留） */
+  .pickerText { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+  #name, #runtime { overflow: hidden; text-overflow: ellipsis; }
+  #runtime { color: var(--openidea-fg-muted); white-space: nowrap; font-size: 11px; }
+  @media (max-width: 360px) { #zoomOut, #zoomOne, #zoomIn { display: none; } }
   .picker svg { width: 14px; height: 14px; flex: none; color: var(--openidea-fg-muted); }
   .spacer { flex: 1; }
   .sep { width: 1px; height: 16px; background: var(--openidea-border); margin: 0 4px; }
@@ -80,7 +82,7 @@
 </svg>
 <div class="top">
   <label class="picker" title="Simulator">
-    <span id="name">Simulators</span><span id="runtime"></span><svg><use href="#i-chevron"/></svg>
+    <span class="pickerText"><span id="name">Simulators</span><span id="runtime"></span></span><svg><use href="#i-chevron"/></svg>
     <select id="picker" aria-label="Simulator"></select>
   </label>
   <button id="power" disabled title="Boot" aria-label="Boot"><svg><use href="#i-power"/></svg></button>
@@ -143,8 +145,9 @@ const device = () => devices?.find((d) => d.udid === selected);
 function render() {
   const d = device();
   const booted = d?.state === 'Booted';
-  $('name').textContent = d?.name ?? 'No simulator';
+  // 第二行：系统版本，同名同版本的设备再加 UDID 前 4 位
   const suffix = d ? deviceSuffix(d, devices) : '';
+  $('name').textContent = d?.name ?? 'No simulator';
   $('runtime').textContent = d ? d.runtime + (suffix ? ` · ${suffix}` : '') + (booted ? '' : ` · ${d.state}`) : '';
   $('power').disabled = !d || (d.state !== 'Booted' && d.state !== 'Shutdown');
   $('power').title = $('power').ariaLabel = booted ? 'Shut down' : 'Boot';
