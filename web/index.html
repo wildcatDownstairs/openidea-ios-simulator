@@ -22,7 +22,9 @@
   .picker:hover { background: var(--openidea-bg-hover); }
   .picker select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font: inherit; }
   #name { font-weight: 600; color: var(--openidea-fg-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #runtime { flex: none; color: var(--openidea-fg-muted); white-space: nowrap; }
+  /* 空间不够时先缩系统版本，名字至少留 7em */
+  #name { flex: 0 1 auto; min-width: min(7em, 100%); }
+  #runtime { flex: 0 100 auto; min-width: 0; color: var(--openidea-fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .picker svg { width: 14px; height: 14px; flex: none; color: var(--openidea-fg-muted); }
   .spacer { flex: 1; }
   .sep { width: 1px; height: 16px; background: var(--openidea-border); margin: 0 4px; }
@@ -107,6 +109,7 @@
   </div>
   <div id="status" role="status"></div>
 </div>
+<script src="logic.js"></script>
 <script>
 'use strict';
 // 已在 plugin.toml 的 frames 里声明的端口；serve-sim 从 3200 起找空闲端口
@@ -119,6 +122,7 @@ const send = (msg) => openidea.postMessage(JSON.stringify(msg));
 
 let devices = null;      // null：还没拿到列表
 let selected = null;      // 当前选中的 udid
+let pinned = false;       // 用户手动选的（见 logic.js 的 nextSelection）
 let helper = null;        // { session, udid, output, base, hint }
 let size = null;          // 设备屏幕原始像素（竖屏）{ width, height }
 let orientation = 0;
@@ -135,13 +139,13 @@ function status(text, error = false) {
 }
 function message(html) { $('message').innerHTML = html; $('message').style.display = html ? '' : 'none'; }
 const device = () => devices?.find((d) => d.udid === selected);
-const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function render() {
   const d = device();
   const booted = d?.state === 'Booted';
   $('name').textContent = d?.name ?? 'No simulator';
-  $('runtime').textContent = d ? d.runtime + (booted ? '' : ` · ${d.state}`) : '';
+  const suffix = d ? deviceSuffix(d, devices) : '';
+  $('runtime').textContent = d ? d.runtime + (suffix ? ` · ${suffix}` : '') + (booted ? '' : ` · ${d.state}`) : '';
   $('power').disabled = !d || (d.state !== 'Booted' && d.state !== 'Shutdown');
   $('power').title = $('power').ariaLabel = booted ? 'Shut down' : 'Boot';
   const live = !!helper?.base && !!size;
@@ -229,36 +233,6 @@ function onHelperOutput(text) {
   status('');
   render();
 }
-// 能分出三种：允许时 PATH 里没有 serve-sim（没装）、装过后被更新或删掉（这两条是后端英文报错），
-// 以及没允许（前端按界面语言翻译，只能认出里面的 process:serve-sim），所以它放在最后判断
-const RETRY = '<br><button class="text" id="retry">Retry</button>';
-const ALREADY = '<small>Your app may already be running in Simulator.app; this panel only mirrors the simulator screen.</small>';
-const INSTALL = '<code>npm install -g serve-sim</code>';
-const WHERE = 'Settings › Plugins › iOS Simulator';
-// 「Reset executable」让宿主重新在 PATH 里找 serve-sim；IDE 的 PATH 不含 nvm 等目录时，用「Choose executable…」手动选
-const REPIN = `then in ${WHERE}, under <code>process:serve-sim</code>, click <i>Reset executable</i> `
-  + '(or <i>Choose executable…</i> and pick the file <code>which serve-sim</code> prints).';
-function helperHint(error) {
-  // serve-sim 是 `#!/usr/bin/env node` 脚本：IDE 的 PATH（取自登录 shell）里没有 node 时，一启动就退出
-  if (/env: node|node: (command )?not found/i.test(error)) {
-    return '<b>serve-sim can\'t find Node.</b><br>serve-sim is installed, but <code>node</code> is not on the PATH OpenIDEA '
-      + 'takes from your login shell. Set up Node in your shell profile (for nvm or Homebrew, in <code>~/.zprofile</code> or '
-      + `<code>~/.zshrc</code>) so a new terminal finds <code>node</code>, then restart OpenIDEA.${RETRY}${ALREADY}`;
-  }
-  if (/no program was confirmed|no such (file|program)|not found|ENOENT/i.test(error)) {
-    return '<b>serve-sim is not installed.</b><br>This panel streams the simulator through serve-sim (Node 20+, Apple silicon). '
-      + `Install it:<br>${INSTALL}<br>${REPIN}${RETRY}${ALREADY}`;
-  }
-  if (/changed|is missing|confirm the plugin's permissions again/i.test(error)) {
-    return '<b>serve-sim changed since it was allowed</b> (updated, moved or removed).<br>'
-      + `Reinstall it if needed (${INSTALL}), ${REPIN}${RETRY}${ALREADY}`;
-  }
-  if (/process:serve-sim|was not granted/i.test(error)) {
-    return `<b>serve-sim is not allowed.</b><br>Tick <code>process:serve-sim</code> in ${WHERE}. `
-      + `If serve-sim is not installed yet, install it first:<br>${INSTALL}${RETRY}${ALREADY}`;
-  }
-  return `serve-sim stopped: ${escapeHtml(error)}${RETRY}`;
-}
 function onHelperFailed(error) {
   helper.hint = helperHint(error);
   helper.base = null;
@@ -296,12 +270,20 @@ openidea.onMessage((text) => {
   }
   switch (m.op) {
     case 'devices':
-      devices = m.devices;
-      if (!device()) selected = devices[0]?.udid ?? null;
-      $('picker').replaceChildren(...devices.map((d) => new Option(`${d.name} — ${d.runtime}${d.state === 'Booted' ? ' (Booted)' : ''}`, d.udid)));
-      if (selected) $('picker').value = selected;
+    {
+      const next = nextSelection(devices, m.devices, selected, pinned);
+      if (next !== selected) pinned = false;
+      devices = m.devices; selected = next;
+      // 轮询时列表多半没变：只在变了时重建选项，免得打断正在打开的下拉框
+      const labels = devices.map((d) => deviceLabel(d, devices));
+      const picker = $('picker');
+      if ([...picker.options].map((o) => o.text).join('\n') !== labels.join('\n') || [...picker.options].some((o, i) => o.value !== devices[i].udid)) {
+        picker.replaceChildren(...devices.map((d, i) => new Option(labels[i], d.udid)));
+      }
+      if (selected) picker.value = selected;
       syncHelper();
       break;
+    }
     case 'config': {
       const c = m.config;
       if (c?.width && c?.height) {
@@ -326,7 +308,7 @@ openidea.onMessage((text) => {
 });
 
 // ---- 工具栏 ----
-$('picker').onchange = () => { selected = $('picker').value; syncHelper(); };
+$('picker').onchange = () => { selected = $('picker').value; pinned = true; syncHelper(); };
 $('refresh').onclick = () => { if (helper && !helper.base) stopHelper(); send({ op: 'list' }); };
 $('message').onclick = (e) => { if (e.target.id === 'retry') $('refresh').click(); };
 $('power').onclick = () => {
@@ -420,6 +402,8 @@ if (!/Macintosh|Mac OS X/.test(navigator.userAgent)) {
 } else {
   render();
   send({ op: 'list' });
+  // ponytail: 每 3 秒跑一次 simctl list 来发现别处启动的设备；宿主有设备变化事件时改成监听
+  setInterval(() => { if (!document.hidden) send({ op: 'list' }); }, 3000);
 }
 </script>
 </body>
