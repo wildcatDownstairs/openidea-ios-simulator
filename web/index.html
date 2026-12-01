@@ -239,6 +239,12 @@ const WHERE = 'Settings › Plugins › iOS Simulator';
 const REPIN = `then in ${WHERE}, under <code>process:serve-sim</code>, click <i>Reset executable</i> `
   + '(or <i>Choose executable…</i> and pick the file <code>which serve-sim</code> prints).';
 function helperHint(error) {
+  // serve-sim 是 `#!/usr/bin/env node` 脚本：IDE 的 PATH（取自登录 shell）里没有 node 时，一启动就退出
+  if (/env: node|node: (command )?not found/i.test(error)) {
+    return '<b>serve-sim can\'t find Node.</b><br>serve-sim is installed, but <code>node</code> is not on the PATH OpenIDEA '
+      + 'takes from your login shell. Set up Node in your shell profile (for nvm or Homebrew, in <code>~/.zprofile</code> or '
+      + `<code>~/.zshrc</code>) so a new terminal finds <code>node</code>, then restart OpenIDEA.${RETRY}${ALREADY}`;
+  }
   if (/no program was confirmed|no such (file|program)|not found|ENOENT/i.test(error)) {
     return '<b>serve-sim is not installed.</b><br>This panel streams the simulator through serve-sim (Node 20+, Apple silicon). '
       + `Install it:<br>${INSTALL}<br>${REPIN}${RETRY}${ALREADY}`;
@@ -283,7 +289,8 @@ openidea.onMessage((text) => {
     else if (m.op === 'pty-error') onHelperFailed(m.error);
     else if (m.op === 'pty-exit') {
       const tail = helper.output.trim().split('\n').slice(-2).join(' ');
-      onHelperFailed(/command not found|No such file/i.test(tail) ? 'not found' : `exit ${m.exitCode ?? '(signal)'} ${tail}`);
+      // 「env: node: No such file」要原样传下去：serve-sim 在，缺的是 node
+      onHelperFailed(/env: node|command not found|No such file/i.test(tail) ? tail : `exit ${m.exitCode ?? '(signal)'} ${tail}`);
     }
     return;
   }
