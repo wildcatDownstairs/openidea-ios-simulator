@@ -39,6 +39,9 @@
   #message { max-width: 300px; text-align: center; color: var(--openidea-fg-muted); line-height: 1.6; user-select: text; }
   #message code { font-family: var(--openidea-font-mono, monospace); color: var(--openidea-fg); background: var(--openidea-bg-elevated);
     padding: 1px 4px; border-radius: 4px; user-select: all; }
+  #message b { color: var(--openidea-fg-strong); }
+  #message small { display: block; margin-top: 8px; font-size: 12px; }
+  #message button.text { width: auto; height: 26px; padding: 0 12px; margin-top: 10px; border: 1px solid var(--openidea-border); }
 
   /* 底部浮动工具条 */
   #dock { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 4px; padding: 4px;
@@ -226,11 +229,32 @@ function onHelperOutput(text) {
   status('');
   render();
 }
+// 能分出三种：允许时 PATH 里没有 serve-sim（没装）、装过后被更新或删掉（这两条是后端英文报错），
+// 以及没允许（前端按界面语言翻译，只能认出里面的 process:serve-sim），所以它放在最后判断
+const RETRY = '<br><button class="text" id="retry">Retry</button>';
+const ALREADY = '<small>Your app may already be running in Simulator.app; this panel only mirrors the simulator screen.</small>';
+const INSTALL = '<code>npm install -g serve-sim</code>';
+const WHERE = 'Settings › Plugins › iOS Simulator';
+// 「Reset executable」让宿主重新在 PATH 里找 serve-sim；IDE 的 PATH 不含 nvm 等目录时，用「Choose executable…」手动选
+const REPIN = `then in ${WHERE}, under <code>process:serve-sim</code>, click <i>Reset executable</i> `
+  + '(or <i>Choose executable…</i> and pick the file <code>which serve-sim</code> prints).';
+function helperHint(error) {
+  if (/no program was confirmed|no such (file|program)|not found|ENOENT/i.test(error)) {
+    return '<b>serve-sim is not installed.</b><br>This panel streams the simulator through serve-sim (Node 20+, Apple silicon). '
+      + `Install it:<br>${INSTALL}<br>${REPIN}${RETRY}${ALREADY}`;
+  }
+  if (/changed|is missing|confirm the plugin's permissions again/i.test(error)) {
+    return '<b>serve-sim changed since it was allowed</b> (updated, moved or removed).<br>'
+      + `Reinstall it if needed (${INSTALL}), ${REPIN}${RETRY}${ALREADY}`;
+  }
+  if (/process:serve-sim|was not granted/i.test(error)) {
+    return `<b>serve-sim is not allowed.</b><br>Tick <code>process:serve-sim</code> in ${WHERE}. `
+      + `If serve-sim is not installed yet, install it first:<br>${INSTALL}${RETRY}${ALREADY}`;
+  }
+  return `serve-sim stopped: ${escapeHtml(error)}${RETRY}`;
+}
 function onHelperFailed(error) {
-  const missing = /denied|not granted|not found|no such file|ENOENT|not approved/i.test(error);
-  helper.hint = missing
-    ? 'serve-sim is not available. Install it (needs Node 20+ and Apple silicon):<br><code>npm install -g serve-sim</code><br>then allow <code>process:serve-sim</code> in Settings › Plugins and refresh.'
-    : `serve-sim stopped: ${escapeHtml(error)}<br>Refresh to start it again.`;
+  helper.hint = helperHint(error);
   helper.base = null;
   render();
 }
@@ -297,6 +321,7 @@ openidea.onMessage((text) => {
 // ---- 工具栏 ----
 $('picker').onchange = () => { selected = $('picker').value; syncHelper(); };
 $('refresh').onclick = () => { if (helper && !helper.base) stopHelper(); send({ op: 'list' }); };
+$('message').onclick = (e) => { if (e.target.id === 'retry') $('refresh').click(); };
 $('power').onclick = () => {
   const d = device(); if (!d) return;
   const op = d.state === 'Booted' ? 'shutdown' : 'boot';
